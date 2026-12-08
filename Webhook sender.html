@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Star Webhook</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body, html {
+      width: 100%; height: 100%; overflow: hidden;
+      background: radial-gradient(ellipse at bottom, #1b2735 0%, #090a0f 100%);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #fff;
+    }
+    canvas { position: fixed; inset: 0; z-index: 1; }
+    .stage {
+      position: relative; z-index: 2; height: 100vh;
+      display: flex; justify-content: center; align-items: center;
+      pointer-events: none; padding: 20px;
+    }
+    .shell { pointer-events: auto; width: 100%; max-width: 440px; }
+    .bar { display: flex; gap: 10px; margin-bottom: 12px; }
+    .btn {
+      padding: 11px 16px; border-radius: 12px; font-family: inherit;
+      font-size: 0.88rem; font-weight: 500; cursor: pointer;
+      border: 1px solid rgba(255,255,255,0.12);
+      background: linear-gradient(180deg, #13161f 0%, #06070a 100%);
+      color: #cbd5e1; transition: 0.2s ease;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.75);
+    }
+    .btn-main { flex: 1; color: #fff; }
+    .btn:hover {
+      border-color: rgba(135,206,250,0.45); color: #fff;
+      transform: translateY(-2px);
+      box-shadow: 0 10px 28px rgba(0,0,0,0.85), 0 0 16px rgba(135,206,250,0.18);
+    }
+    .panel {
+      background: rgba(7, 9, 15, 0.45);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(255,255,255,0.1); border-radius: 16px;
+      padding: 24px; box-shadow: 0 24px 60px rgba(0,0,0,0.65);
+    }
+    h1 {
+      text-align: center; font-size: 1.65rem; letter-spacing: 2px;
+      margin-bottom: 18px; text-shadow: 0 0 20px rgba(135,206,250,0.3);
+    }
+    .field { margin-bottom: 12px; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    label {
+      display: block; font-size: 0.68rem; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 1px;
+      color: #94a3b8; margin-bottom: 5px;
+    }
+    input, textarea {
+      width: 100%; background: rgba(4, 6, 10, 0.55);
+      border: 1px solid rgba(255,255,255,0.1); border-radius: 10px;
+      padding: 10px 12px; color: #fff; font-family: inherit;
+      font-size: 0.9rem; outline: none; transition: 0.2s;
+    }
+    input:focus, textarea:focus {
+      border-color: rgba(135,206,250,0.5); background: rgba(4, 6, 10, 0.8);
+    }
+    textarea { resize: vertical; min-height: 90px; }
+    .embed { display: none; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.08); }
+    .embed.open { display: block; }
+    .status { margin-top: 10px; font-size: 0.82rem; text-align: center; min-height: 18px; }
+    .ok { color: #6ee7b7; }
+    .err { color: #fca5a5; }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div class="stage">
+    <div class="shell">
+      <div class="bar">
+        <button type="submit" form="f" class="btn btn-main" id="send">Send Webhook</button>
+        <button type="button" class="btn" id="embBtn">Embed</button>
+        <button type="button" class="btn" id="clrBtn">Clear</button>
+      </div>
+      <div class="panel">
+        <h1>Star Webhook</h1>
+        <form id="f">
+          <div class="field">
+            <label>Webhook URL</label>
+            <input type="url" id="url" placeholder="https://discord.com..." required>
+          </div>
+          <div class="row">
+            <div class="field"><label>Username</label><input type="text" id="user" placeholder="Optional"></div>
+            <div class="field"><label>Avatar URL</label><input type="url" id="av" placeholder="https://..."></div>
+          </div>
+          <div class="field">
+            <label>Message</label>
+            <textarea id="msg" placeholder="Type your message..."></textarea>
+          </div>
+          <div class="embed" id="emb">
+            <div class="row">
+              <div class="field"><label>Embed Title</label><input type="text" id="eTitle" placeholder="Title"></div>
+              <div class="field"><label>Color Hex</label><input type="text" id="eCol" value="#1b2735" maxlength="7"></div>
+            </div>
+            <div class="field"><label>Embed Description</label><textarea id="eDesc" style="min-height:64px" placeholder="Description"></textarea></div>
+          </div>
+          <div class="status" id="st"></div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const c = document.getElementById('c'), ctx = c.getContext('2d');
+    let w, h, stars = [], px = 0, py = 0;
+    const mouse = { x: null, y: null, tx: 0, ty: 0, down: false };
+
+    function resize() { w = c.width = innerWidth; h = c.height = innerHeight; }
+    addEventListener('resize', resize); resize();
+
+    addEventListener('mousemove', e => {
+      mouse.x = e.clientX; mouse.y = e.clientY;
+      mouse.tx = (e.clientX - w / 2) * 0.06;
+      mouse.ty = (e.clientY - h / 2) * 0.06;
+    });
+    addEventListener('mousedown', e => { if (!e.target.closest('.shell')) mouse.down = true; });
+    addEventListener('mouseup', () => mouse.down = false);
+    addEventListener('mouseleave', () => { mouse.x = mouse.y = null; mouse.down = false; });
+
+    for (let i = 0; i < 200; i++) {
+      stars.push({
+        x: Math.random() * w, y: Math.random() * h, z: Math.random() * 2 + 0.5,
+        r: Math.random() * 2 + 0.6, bvx: (Math.random() - 0.5) * 0.35, bvy: (Math.random() - 0.5) * 0.35,
+        vx: 0, vy: 0, a: Math.random() * 0.6 + 0.4, tw: (Math.random() * 0.02 + 0.005) * (Math.random() < 0.5 ? 1 : -1),
+        dx: 0, dy: 0
+      });
+    }
+
+    function loop() {
+      ctx.clearRect(0, 0, w, h);
+      px += (mouse.tx - px) * 0.08;
+      py += (mouse.ty - py) * 0.08;
+
+      for (let i = 0; i < stars.length; i++) {
+        const s = stars[i];
+        if (mouse.x !== null) {
+          const dx = mouse.x - s.dx, dy = mouse.y - s.dy, d = Math.hypot(dx, dy);
+          if (d < 160 && d > 1) {
+            const f = (1 - d / 160) * 0.035 * (mouse.down ? -1.8 : 1);
+            s.vx += (dx / d) * f; s.vy += (dy / d) * f;
+          }
+        }
+        s.vx += (s.bvx - s.vx) * 0.04; s.vy += (s.bvy - s.vy) * 0.04;
+        s.x = (s.x + s.vx + w) % w; s.y = (s.y + s.vy + h) % h;
+        s.a += s.tw; if (s.a > 1 || s.a < 0.3) s.tw = -s.tw;
+        s.dx = s.x - px * s.z; s.dy = s.y - py * s.z;
+
+        ctx.beginPath(); ctx.arc(s.dx, s.dy, s.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255,255,255,${s.a})`; ctx.fill();
+
+        if (mouse.x !== null) {
+          const d = Math.hypot(s.dx - mouse.x, s.dy - mouse.y);
+          if (d < 160) {
+            ctx.beginPath(); ctx.moveTo(s.dx, s.dy); ctx.lineTo(mouse.x, mouse.y);
+            ctx.strokeStyle = `rgba(135,206,250,${(1 - d / 160) * 0.6})`;
+            ctx.lineWidth = 0.9; ctx.stroke();
+
+            for (let j = i + 1; j < stars.length; j++) {
+              const s2 = stars[j], sd = Math.hypot(s.dx - s2.dx, s.dy - s2.dy);
+              if (sd < 95) {
+                ctx.beginPath(); ctx.moveTo(s.dx, s.dy); ctx.lineTo(s2.dx, s2.dy);
+                ctx.strokeStyle = `rgba(135,206,250,${(1 - sd / 95) * 0.28})`;
+                ctx.lineWidth = 0.6; ctx.stroke();
+              }
+            }
+          }
+        }
+      }
+      requestAnimationFrame(loop);
+    }
+    loop();
+
+    const $ = id => document.getElementById(id);
+    let embOpen = false;
+    ['url', 'user', 'av'].forEach(k => {
+      $(k).value = localStorage.getItem('sw_' + k) || '';
+      $(k).addEventListener('input', () => localStorage.setItem('sw_' + k, $(k).value));
+    });
+
+    $('embBtn').onclick = () => {
+      embOpen = !embOpen;
+      $('emb').classList.toggle('open', embOpen);
+    };
+
+    $('clrBtn').onclick = () => {
+      $('msg').value = $('eTitle').value = $('eDesc').value = '';
+      $('st').textContent = '';
+    };
+
+    $('f').onsubmit = async e => {
+      e.preventDefault();
+      const payload = {};
+      if ($('user').value.trim()) payload.username = $('user').value.trim();
+      if ($('av').value.trim()) payload.avatar_url = $('av').value.trim();
+      if ($('msg').value.trim()) payload.content = $('msg').value.trim();
+
+      if (embOpen && ($('eTitle').value.trim() || $('eDesc').value.trim())) {
+        const col = parseInt($('eCol').value.replace('#', ''), 16);
+        payload.embeds = [{
+          title: $('eTitle').value.trim() || undefined,
+          description: $('eDesc').value.trim() || undefined,
+          color: isNaN(col) ? 0x1b2735 : col
+        }];
+      }
+
+      if (!payload.content && !payload.embeds) {
+        $('st').className = 'status err'; $('st').textContent = 'Enter a message or embed.';
+        return;
+      }
+
+      $('send').disabled = true; $('send').textContent = 'Sending...';
+      try {
+        const res = await fetch($('url').value.trim(), {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        $('st').className = res.ok ? 'status ok' : 'status err';
+        $('st').textContent = res.ok ? 'Sent!' : `Error ${res.status}`;
+      } catch {
+        $('st').className = 'status err'; $('st').textContent = 'Network error.';
+      } finally {
+        $('send').disabled = false; $('send').textContent = 'Send Webhook';
+      }
+    };
+  </script>
+</body>
+</html>
